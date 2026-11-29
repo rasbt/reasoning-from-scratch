@@ -13,3 +13,8 @@
 - [04_train_with_distillation](04_train_with_distillation): Python scripts for training models with distillation data
 - [05_download_training_checkpoints](05_download_training_checkpoints): how to download and use the curated chapter 8 distillation checkpoints
 - [06_use_via_huggingface](06_use_via_huggingface): how to use scratch Qwen3 models and checkpoints with Hugging Face
+
+&nbsp;
+## Chapter video
+
+[![Watch distilling a reasoning model on YouTube](https://img.youtube.com/vi/msp69FR5NZs/0.jpg)](https://www.youtube.com/watch?v=msp69FR5NZs)

@@ -109,6 +109,20 @@ The code in the main chapters of this book is designed to mostly run on consumer
 (Please see the [setup_tips](ch02/02_setup-tips/python-instructions.md) doc for additional recommendations.)
 
 &nbsp;
+## Video Course
+
+In this [companion video course on YouTube](https://www.youtube.com/playlist?list=PLfrHAQCRxtUs), I work through the book's main chapters in Python and PyTorch.
+
+1. [Motivation and code setup](https://www.youtube.com/watch?v=Kh9mqTzjuEQ)
+2. [Loading a base model, text generation, and KV caching](https://www.youtube.com/watch?v=BJua0yjO5dk)
+3. [Building a verifier for evaluation and reinforcement learning](https://www.youtube.com/watch?v=JQJ_8_jSAoY)
+4. [Inference-time scaling with sampling and self-consistency](https://www.youtube.com/watch?v=t5y-kS9nNxU)
+5. [Inference-time scaling with log-probability scoring and self-refinement](https://www.youtube.com/watch?v=TVMyOJ_3Gxo)
+6. [Implementing GRPO for reinforcement learning with verifiable rewards](https://www.youtube.com/watch?v=237Hf7Q3lgg)
+7. [Improving GRPO with training metrics, clipped ratios, and KL terms](https://www.youtube.com/watch?v=VxfUrUrrczs)
+8. [Distilling a reasoning model](https://www.youtube.com/watch?v=msp69FR5NZs)
+
+&nbsp;
 ## Exercises
 
 Each chapter of the book includes several exercises. The solutions are summarized in Appendix B, and the corresponding code notebooks are available in the main chapter folders of this repository (for example,  [`ch02/01_main-chapter-code/ch02_exercise-solutions.ipynb`](ch02/01_main-chapter-code/ch02_exercise-solutions.ipynb)).
