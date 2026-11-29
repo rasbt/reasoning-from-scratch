@@ -9,6 +9,11 @@ There are, of course, many other ways to install and manage Python packages. If 
 If neither of the two options below works for you, please do not hesitate to reach out, for example, by opening a [Discussion](https://github.com/rasbt/reasoning-from-scratch/discussions).
 
 &nbsp;
+## Setup video
+
+[![Watch motivation and code setup on YouTube](https://img.youtube.com/vi/Kh9mqTzjuEQ/0.jpg)](https://www.youtube.com/watch?v=Kh9mqTzjuEQ)
+
+&nbsp;
 ## Option 1: Using `pip` (built-in, works everywhere)
 
 If you are using a recent version of Python already, you can install packages using the built-in `pip` installer. 
