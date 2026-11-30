@@ -51,6 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           source .venv/bin/activate
+          # YouTube watch pages return HTTP 429 to the CI link checker.
           PYTHONPATH=.github/scripts pytest -p no:python -p check_links_plugin --check-links ./ \
             --check-links-ignore "https://platform.openai.com/*" \
             --check-links-ignore "https://openai.com/*" \
@@ -66,4 +67,5 @@ jobs:
             --check-links-ignore "https://en.wikipedia.org/*" \
             --check-links-ignore "https?://localhost(:\\d+)?/.*" \
             --check-links-ignore "https?://127[.]0[.]0[.]1(:\\d+)?/.*" \
+            --check-links-ignore "^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}$" \
             --check-links-ignore "https://mng\\.bz/.*"
