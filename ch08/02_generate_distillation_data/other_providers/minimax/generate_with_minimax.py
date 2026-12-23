@@ -67,7 +67,7 @@ def parse_args():
         type=str,
         default="MiniMax-M3",
         help=(
-            "MiniMax model name. Available models: "
+            "MiniMax model name. Examples: MiniMax-M4, "
             "MiniMax-M3, MiniMax-M2.7, MiniMax-M2.7-highspeed"
         ),
     )
@@ -82,7 +82,7 @@ def parse_args():
         type=float,
         default=0.7,
         help=(
-            "Sampling temperature. MiniMax requires temperature in (0.0, 1.0]. "
+            "Sampling temperature (not sent for MiniMax-M4). "
             "Values <= 0 are clamped to 0.01, values > 1 are clamped to 1.0."
         ),
     )
@@ -90,7 +90,7 @@ def parse_args():
         "--top_p",
         type=float,
         default=1.0,
-        help="Top-p sampling parameter",
+        help="Top-p sampling parameter (not sent for MiniMax-M4)",
     )
     parser.add_argument(
         "--timeout",
@@ -241,16 +241,16 @@ def query_minimax_chat(
     max_retries,
     retry_delay,
 ):
-    temperature = clamp_temperature(temperature)
-
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
         "max_tokens": max_new_tokens,
-        "temperature": temperature,
-        "top_p": top_p,
     }
+    # M4 fixes both sampling parameters server-side.
+    if model != "MiniMax-M4":
+        payload["temperature"] = clamp_temperature(temperature)
+        payload["top_p"] = top_p
     data = json.dumps(payload).encode("utf-8")
 
     headers = {
