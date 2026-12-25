@@ -117,6 +117,8 @@ Important arguments:
 - `--checkpoint_path`: initialize from an earlier distillation checkpoint
 - `--grad_clip_norm`: optional gradient clipping
 - `--use_think_tokens`: switch to the reasoning tokenizer and `<think>...</think>` formatting
+- `--gradient_checkpointing`: recompute activations during the backward pass instead of storing them (`distill.py` only; slower, but uses much less memory)
+- `--pad_to_multiple_of`: pad each example to a multiple of this many tokens and compute the loss in chunks of that size (`distill.py` only; see the Apple Silicon note in the "Experiments" section)
 
 See the "Experiments" section below for hands-on examples.
 
@@ -182,6 +184,21 @@ For the experiments below, I used the `deepseek-r1-math-train.json` and `qwen3-2
 | 8    | Qwen3 235B A22B distillation data    | 3     | 44.2%        | 0.3948         |
 
 The training takes about 30 min on an H100 and about 3 hours on a DGX Spark and uses up to 15 GB RAM.
+
+On an Apple Silicon Mac with 16 GB of memory, the `distill.py` commands below run out of memory as they are. Adding `--gradient_checkpointing --pad_to_multiple_of 256` and setting `PYTORCH_MPS_LOW_WATERMARK_RATIO=1.0`, so that PyTorch returns cached GPU memory sooner, makes them fit. On an M5 MacBook Pro, training then took about 2 seconds per step (about 4 hours per epoch) and about 13 GB of GPU memory. For example, for rows 3, 4, & 5:
+
+```bash
+PYTORCH_MPS_LOW_WATERMARK_RATIO=1.0 uv run distill.py \
+--data_path deepseek-r1-math-train.json \
+--validation_size 25 \
+--epochs 3 \
+--lr 1e-5 \
+--max_seq_len 2048 \
+--use_think_tokens \
+--grad_clip 1.0 \
+--gradient_checkpointing \
+--pad_to_multiple_of 256
+```
 
 Below are the code snippets to reproduce the results reported in the table.
 
