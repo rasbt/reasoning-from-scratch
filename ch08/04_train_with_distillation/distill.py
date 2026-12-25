@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import torch
+import torch.utils.checkpoint
 
 from reasoning_from_scratch.ch02 import get_device
 from reasoning_from_scratch.ch03 import (
@@ -22,6 +23,7 @@ from reasoning_from_scratch.ch03 import (
 SCRIPT_NAME = Path(__file__).stem
 CSV_LOG_PATH = Path(__file__).parent / "logs" / f"{SCRIPT_NAME}_metrics.csv"
 CHECKPOINT_DIR = Path(__file__).parent / "checkpoints" / SCRIPT_NAME
+IGNORE_INDEX = -100
 
 
 def strip_think_tags(text):
@@ -94,7 +96,31 @@ def filter_examples_by_max_len(examples, max_len=2048):
     return filtered_examples, removed
 
 
-def compute_example_loss(model, example, device):
+def enable_gradient_checkpointing(model):
+    # Instead of storing each transformer block's intermediate activations
+    # for the backward pass, store only the block's input and recompute the
+    # rest during backpropagation. This trades extra compute for much lower
+    # memory use on long examples.
+    for block in model.trf_blocks:
+        block_forward = block.forward
+
+        def checkpointed_forward(
+            x, mask, cos, sin, start_pos=0, cache=None, block_forward=block_forward
+        ):
+            # Only for training; evaluation and KV-cache generation run as before
+            if cache is None and torch.is_grad_enabled():
+                return torch.utils.checkpoint.checkpoint(
+                    block_forward, x, mask, cos, sin, start_pos, None,
+                    use_reentrant=False,
+                    # The model has no dropout, so there is no RNG state to restore
+                    preserve_rng_state=False,
+                )
+            return block_forward(x, mask, cos, sin, start_pos=start_pos, cache=cache)
+
+        block.forward = checkpointed_forward
+
+
+def compute_example_loss(model, example, device, pad_to_multiple_of=0):
     token_ids = example["token_ids"]
     prompt_len = example["prompt_len"]
 
@@ -103,9 +129,38 @@ def compute_example_loss(model, example, device):
     ).unsqueeze(0)
     target_ids = torch.tensor(token_ids[1:], dtype=torch.long, device=device)
 
+    answer_start = max(prompt_len - 1, 0)
+
+    if pad_to_multiple_of > 0:
+        # The MPS backend (Apple Silicon) keeps buffers for every tensor shape
+        # it computes on; for the cross entropy, they are positions x
+        # vocabulary size in float32. To keep their number and size small, pad
+        # on the right to a multiple of `pad_to_multiple_of` tokens and compute
+        # the cross entropy over chunks of that many positions. The causal
+        # mask keeps the padding out of the real positions, and IGNORE_INDEX
+        # keeps it and the prompt out of the loss, so the loss stays the same.
+        num_pad = -input_ids.shape[1] % pad_to_multiple_of
+        input_ids = torch.nn.functional.pad(input_ids, (0, num_pad))
+        target_ids = torch.nn.functional.pad(
+            target_ids, (0, num_pad), value=IGNORE_INDEX
+        )
+        target_ids[:answer_start] = IGNORE_INDEX
+        logits = model(input_ids).squeeze(0)
+
+        loss_sum = 0.0
+        for chunk_logits, chunk_targets in zip(
+            logits.split(pad_to_multiple_of), target_ids.split(pad_to_multiple_of)
+        ):
+            loss_sum = loss_sum + torch.nn.functional.cross_entropy(
+                chunk_logits,
+                chunk_targets,
+                ignore_index=IGNORE_INDEX,
+                reduction="sum",
+            ).float()
+        return loss_sum / target_ids.ne(IGNORE_INDEX).sum()
+
     logits = model(input_ids).squeeze(0)
 
-    answer_start = max(prompt_len - 1, 0)
     answer_logits = logits[answer_start:]
     answer_targets = target_ids[answer_start:]
 
@@ -114,14 +169,14 @@ def compute_example_loss(model, example, device):
 
 
 @torch.no_grad()
-def evaluate_examples(model, examples, device):
+def evaluate_examples(model, examples, device, pad_to_multiple_of=0):
     was_training = model.training
     model.eval()
     total_loss = 0.0
     num_examples = 0
 
     for example in examples:
-        loss = compute_example_loss(model, example, device)
+        loss = compute_example_loss(model, example, device, pad_to_multiple_of)
         total_loss += loss.item()
         num_examples += 1
 
@@ -172,6 +227,7 @@ def train_distillation(
     grad_clip_norm=None,
     checkpoint_dir=CHECKPOINT_DIR,
     csv_log_path=CSV_LOG_PATH,
+    pad_to_multiple_of=0,
 ):
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
     model.train()
@@ -184,6 +240,8 @@ def train_distillation(
         raise ValueError("--log_every must be >= 0.")
     if grad_clip_norm is not None and grad_clip_norm <= 0:
         raise ValueError("--grad_clip_norm must be > 0 when provided.")
+    if pad_to_multiple_of < 0:
+        raise ValueError("--pad_to_multiple_of must be >= 0.")
     csv_log_path = Path(csv_log_path)
 
     for epoch in range(1, epochs + 1):
@@ -196,7 +254,7 @@ def train_distillation(
             global_step += 1
             step_start = time.time()
             optimizer.zero_grad()
-            loss = compute_example_loss(model, example, device)
+            loss = compute_example_loss(model, example, device, pad_to_multiple_of)
             supervised_tokens = max(
                 0, len(example["token_ids"]) - example["prompt_len"]
             )
@@ -216,6 +274,7 @@ def train_distillation(
                     model=model,
                     examples=val_examples,
                     device=device,
+                    pad_to_multiple_of=pad_to_multiple_of,
                 )
                 model.train()
                 progress_msg = eta_progress_message(
@@ -250,6 +309,7 @@ def train_distillation(
             model=model,
             examples=val_examples,
             device=device,
+            pad_to_multiple_of=pad_to_multiple_of,
         )
         append_csv_metrics(
             csv_log_path=csv_log_path,
@@ -375,6 +435,27 @@ def parse_args():
         ),
     )
     parser.add_argument(
+        "--gradient_checkpointing",
+        action="store_true",
+        help=(
+            "Recompute each transformer block's activations during the backward "
+            "pass instead of storing them. Slower, but uses much less memory "
+            "(e.g., to train on 16 GB Apple Silicon Macs)."
+        ),
+    )
+    parser.add_argument(
+        "--pad_to_multiple_of",
+        type=int,
+        default=0,
+        help=(
+            "Pad each example to a multiple of this many tokens and compute the "
+            "loss in chunks of that size, so the GPU sees only a few tensor "
+            "shapes. This keeps memory in check on Apple Silicon (MPS), which "
+            "keeps buffers for every shape (e.g., use 256 on 16 GB Macs). The "
+            "padding is excluded from the loss. Default is 0 (no padding)."
+        ),
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=42,
@@ -420,11 +501,15 @@ def main():
     if checkpoint_path is not None:
         state_dict = torch.load(checkpoint_path, map_location="cpu")
         model.load_state_dict(state_dict)
+    if args.gradient_checkpointing:
+        enable_gradient_checkpointing(model)
 
     print("Model variant: base")
     print("Tokenizer variant:", tokenizer_variant)
     print("Use think tokens:", args.use_think_tokens)
     print("Grad clip norm:", args.grad_clip_norm)
+    print("Gradient checkpointing:", args.gradient_checkpointing)
+    print("Pad to multiple of:", args.pad_to_multiple_of or "--")
     print("Checkpoint path:", checkpoint_path if checkpoint_path is not None else "--")
 
     raw_row_count = len(data)
@@ -478,6 +563,7 @@ def main():
         grad_clip_norm=args.grad_clip_norm,
         checkpoint_dir=CHECKPOINT_DIR,
         csv_log_path=CSV_LOG_PATH,
+        pad_to_multiple_of=args.pad_to_multiple_of,
     )
     elapsed_minutes = (time.perf_counter() - start) / 60
     print(f"Training completed in {elapsed_minutes:.2f} minutes.")
