@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          curl -LsSf https://astral.sh/uv/install.sh | sh
+          python -m pip install uv
           uv sync --group dev
 
       - name: Run tests
