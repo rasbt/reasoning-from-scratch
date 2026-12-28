@@ -299,7 +299,8 @@ def test_script_help_runs_without_errors():
 
 
 class TestQueryMiniMaxChat:
-    def test_successful_query(self, minimax_mod):
+    @pytest.mark.parametrize("model", ["MiniMax-M3", "MiniMax-M4"])
+    def test_successful_query(self, minimax_mod, model):
         mock_response_body = json.dumps({
             "choices": [
                 {
@@ -317,10 +318,10 @@ class TestQueryMiniMaxChat:
         mock_response.__enter__ = MagicMock(return_value=mock_response)
         mock_response.__exit__ = MagicMock(return_value=False)
 
-        with patch.object(minimax_mod.request, "urlopen", return_value=mock_response):
+        with patch.object(minimax_mod.request, "urlopen", return_value=mock_response) as send:
             result = minimax_mod.query_minimax_chat(
                 prompt="Reply with OK.",
-                model="MiniMax-M3",
+                model=model,
                 api_key="test-key",
                 max_new_tokens=8,
                 temperature=0.7,
@@ -329,6 +330,12 @@ class TestQueryMiniMaxChat:
                 max_retries=1,
                 retry_delay=0.0,
             )
+        body = json.loads(send.call_args.args[0].data)
+        assert body["model"] == model
+        if model == "MiniMax-M4":
+            assert "temperature" not in body and "top_p" not in body
+        else:
+            assert body["temperature"] == 0.7 and body["top_p"] == 1.0
         assert result["message_content"] == "OK"
 
     def test_retries_on_http_error(self, minimax_mod):
