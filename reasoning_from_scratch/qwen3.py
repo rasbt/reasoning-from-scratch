@@ -373,6 +373,8 @@ class Qwen3Tokenizer:
             )
 
         self._tok = Tokenizer.from_file(str(tok_path))
+        if hasattr(self._tok, "compile"):
+            self._tok = self._tok.compile()
         self._special_to_id = {t: self._tok.token_to_id(t) for t in self._SPECIALS}
 
         self.pad_token = "<|endoftext|>"
