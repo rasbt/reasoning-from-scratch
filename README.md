@@ -50,6 +50,7 @@ git clone --depth 1 https://github.com/rasbt/reasoning-from-scratch.git
 [![Code tests Windows](https://github.com/rasbt/reasoning-from-scratch/actions/workflows/tests-windows.yml/badge.svg)](https://github.com/rasbt/reasoning-from-scratch/actions/workflows/tests-windows.yml)
 
 - [Troubleshooting Guide](./troubleshooting.md)
+- [Errata](./errata.md)
 
 | Chapter Title                                               | Main Code                                                    |
 | ----------------------------------------------------------- | ------------------------------------------------------------ |
