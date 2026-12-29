@@ -127,6 +127,52 @@ If you are low on RAM, consider lowering the number of rollouts (`--num_rollouts
 | 4            | 256            | 10.59 GB          |
 
 
+### GPU memory measurements
+
+If CUDA runs out of memory during GRPO training, reducing `max_new_tokens` or `num_rollouts` can help (`num_rollouts` must be at least 2). The following measurements include complete training steps, with backward propagation and AdamW updates.
+
+Measured on **NVIDIA GeForce RTX 5060** (7.58 GiB), with PyTorch 2.11.0+cu128, CUDA 12.8, Python 3.14.4, NVIDIA driver 620.73.04.
+
+2 training steps per configuration, seed 42, MATH training example 4. Every rollout generated the full max_new_tokens (EOS stopping disabled). AdamW learning rate: 1e-5; temperature: 0.8; top-p: 0.9; no torch.compile. The PyTorch allocator was limited to 7.21 GiB to leave headroom for other processes.
+
+1 GiB = 1024^3 bytes. Memory includes model weights, gradients, activations, and AdamW states. OOM means that the configuration exceeded the allocator limit on this run. Not run means that a smaller comparable configuration ran out of memory.
+
+Original implementations:
+
+| Implementation    | Model                | Precision | Rollouts | Generation batch | Prompt tokens | max_new_tokens | Peak allocated (GiB) | Peak reserved (GiB) | Status |
+| ----------------- | -------------------- | --------- | -------- | ---------------- | ------------- | -------------- | -------------------- | ------------------- | ------ |
+| 6.10 notebook     | Qwen3-0.6B base      | BF16      | 2        | 1                | 102           | 128            | 7.07                 | 7.21                | OK     |
+| 6.10 notebook     | Qwen3-0.6B base      | BF16      | 2        | 1                | 102           | 192            | -                    | -                   | OOM    |
+| 6.10 notebook     | Qwen3-0.6B base      | BF16      | 2        | 1                | 102           | 256            | -                    | -                   | OOM    |
+| Chapter 6 script  | Qwen3-0.6B base      | BF16      | 2        | 1                | 102           | 64             | 7.07                 | 7.21                | OK     |
+| Chapter 6 script  | Qwen3-0.6B base      | BF16      | 4        | 1                | 102           | 256            | -                    | -                   | OOM    |
+| Chapter 6 script  | Qwen3-0.6B base      | BF16      | 4        | 1                | 102           | 512            | -                    | -                   | OOM    |
+| Chapter 6 script  | Qwen3-0.6B base      | BF16      | 8        | 1                | 102           | 512            | -                    | -                   | OOM    |
+| Chapter 6 script  | Qwen3-0.6B reasoning | BF16      | 2        | 1                | 110           | 256            | -                    | -                   | OOM    |
+| Chapter 6 script  | Qwen3-0.6B base      | BF16      | 2        | 1                | 230           | 128            | -                    | -                   | OOM    |
+| Chapter 6 batched | Qwen3-0.6B base      | BF16      | 4        | 2                | 102           | 256            | -                    | -                   | OOM    |
+| Chapter 6 batched | Qwen3-0.6B base      | BF16      | 4        | 4                | 102           | 256            | -                    | -                   | OOM    |
+| Chapter 6 script  | Qwen3-0.6B base      | FP32      | 2        | 1                | 102           | 128            | -                    | -                   | OOM    |
+
+Optional memory-saving variants (not part of the original training scripts):
+
+| Implementation   | Memory-saving variant  | Model           | Precision | Rollouts | Generation batch | Prompt tokens | max_new_tokens | Peak allocated (GiB) | Peak reserved (GiB) | Status |
+| ---------------- | ---------------------- | --------------- | --------- | -------- | ---------------- | ------------- | -------------- | -------------------- | ------------------- | ------ |
+| Chapter 6 script | Gradient checkpointing | Qwen3-0.6B base | BF16      | 4        | 1                | 102           | 256            | 7.06                 | 7.19                | OK     |
+| Chapter 6 script | Per-rollout backward   | Qwen3-0.6B base | BF16      | 4        | 1                | 102           | 256            | -                    | -                   | OOM    |
+
+These values are measured peaks for the listed settings, not exact minimum GPU requirements. Total GPU memory is slightly higher because of the CUDA context and other applications. Disabling early stopping at EOS measures the configured maximum generation length; with natural EOS stopping, memory usage can be lower.
+
+To reproduce these measurements, run the following from this directory:
+
+```bash
+python benchmark_grpo_vram.py --repo ../.. --headroom-mib 128 --continue-after-oom
+```
+
+`--headroom-mib 128` sets the PyTorch allocator cap to leave 128 MiB for display/system processes on 8 GB cards, and `--continue-after-oom` measures every row even after smaller configs OOM.
+
+The gradient checkpointing and per-rollout backward variants are optional experiments implemented only in this benchmark. Per-rollout backward accumulates gradients for each rollout separately, avoiding retention of all rollout computation graphs at the same time.
+
 Please note that lowering the number of tokens or rollouts will likely negatively affect the performance. If you are using a low rollout number, you can somewhat improve the training stability by increasing `--accum_steps` from 1 to 2 or 4 (gradient accumulation); however, this will require more compute time. 
 
 Note that the original ("vanilla") GRPO method with these settings is not very stable for more than 50 steps, and you may want to consider the improved versions in chapter 7 if you want to train for more than 50 steps.
