@@ -128,4 +128,4 @@ for token in generate_text_basic_stream_cache(
 end_time = time.time()
 
 print("\n")
-generate_stats(torch.tensor(all_token_ids), tokenizer, start_time, end_time)
+generate_stats(torch.tensor(all_token_ids, device=device), tokenizer, start_time, end_time)
